@@ -62,8 +62,9 @@ A task isn't done until `dotnet build` (warnings are errors) and `dotnet test` b
 7. Wire up auth, the DbContext factory and the Scryfall client, then create the `InitialCreate` migration.
 
 ## v1 features
-- `/login` (anonymous): a "Sign in with Google" button.
-- `/` collection page (authorized):
+- `/` home (anonymous, static SSR): short intro. A **Log in** button when signed out, a **Collection** button when signed in.
+- `/login` (anonymous): one button per registered external provider (only Google today). Sign-in returns to `/`, or to the protected page that sent you to `/login`.
+- `/collection` collection page (authorized):
   - A QuickGrid of my entries showing thumbnail, name, set, collector #, finish, condition, language and quantity.
   - Filter by name/set, sort, page.
   - +/- quantity and remove buttons.
@@ -81,17 +82,18 @@ A task isn't done until `dotnet build` (warnings are errors) and `dotnet test` b
     `Server=localhost;Database=MtgCardCollection;Trusted_Connection=True;TrustServerCertificate=True`
     (Use `.\SQLEXPRESS` for a named Express instance. `TrustServerCertificate` is needed because SqlClient encrypts by default.)
   - `Scryfall:UserAgent`: in `appsettings.json`, e.g. `MtgCardCollection/0.1`
-- Google Cloud console: the authorized redirect URI is `https://localhost:<port>/signin-google`. The prod URI gets added at deployment.
+- Google Cloud console: the authorized redirect URI is `https://localhost:<port>/signin-google`. The prod URI gets added at deployment. Step-by-step: `docs/google-sign-in.md`.
+- Google is registered only when both of its keys are set; otherwise the app logs a warning and `/login` shows no providers.
 
 ## Authentication & authorization
 - The default scheme (including challenge) is Cookies, with `LoginPath = "/login"`, so an anonymous hit on a protected page lands on `/login`. Google is challenged only explicitly, by `GET /account/login`. (If Google were the default challenge scheme, protected pages would skip `/login` and bounce straight to Google.)
 - Login and logout are **minimal API endpoints**, not Blazor routes:
-  - `GET /account/login?returnUrl=` issues the Google challenge. Accept only local return URLs, to prevent open redirects.
-  - `POST /account/logout` (antiforgery) signs out and redirects to `/login`.
+  - `GET /account/login?provider=Google&returnUrl=` issues that provider's challenge. Accept only registered remote schemes and local return URLs, to prevent open redirects.
+  - `POST /account/logout` (antiforgery) signs out and redirects to `/`.
   - Reach them with a full page load: a plain link/form with `data-enhance-nav="false"`, or `NavigationManager.NavigateTo(url, forceLoad: true)`.
 - **Allowlist**, enforced server-side in the Google handler's `OnCreatingTicket`. Reject (fail → access-denied page) unless the email is in `Authentication:AllowedEmails` (case-insensitive) and Google marks it verified (see `context.User`, the userinfo JSON). Hiding UI is not a security boundary.
 - On a successful sign-in, upsert `AppUser` + `UserLogin` keyed by (Provider = "Google", ProviderKey = the `NameIdentifier`/`sub` claim). Never key users by email. Add our internal user id to the cookie as a claim (`mtg:user_id`) so components don't need a DB lookup.
-- `Components/Pages/_Imports.razor` carries `@attribute [Authorize]`. The login and access-denied pages are `[AllowAnonymous]` **and** static SSR via `[ExcludeFromInteractiveRouting]`, with `App.razor` picking the render mode via `HttpContext.AcceptsInteractiveRouting()`. Anonymous users never need a circuit.
+- `Components/Pages/_Imports.razor` carries `@attribute [Authorize]`. The home, login, access-denied, error and not-found pages are `[AllowAnonymous]` **and** static SSR via `[ExcludeFromInteractiveRouting]`, with `App.razor` picking the render mode via `HttpContext.AcceptsInteractiveRouting()`. Anonymous users never need a circuit.
 - Call `AddCascadingAuthenticationState()` and use `AuthorizeRouteView` with a redirect-to-login for unauthorized users.
 
 ## Data model (initial)

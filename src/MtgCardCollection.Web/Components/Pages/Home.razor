@@ -1,7 +1,20 @@
 @page "/"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
 
-<PageTitle>My collection</PageTitle>
+<PageTitle>MTG Collection</PageTitle>
 
-<h1>My collection</h1>
+<h1>MTG Collection</h1>
 
-<p>Collection grid and card search are coming next.</p>
+<p>Keep track of the Magic: The Gathering cards you own: every printing, finish, condition and language.</p>
+
+<AuthorizeView>
+    <Authorized>
+        <p>Welcome back, @context.User.Identity?.Name.</p>
+        <a class="btn btn-primary" href="collection">Collection</a>
+    </Authorized>
+    <NotAuthorized>
+        <p>Log in to see your collection.</p>
+        <a class="btn btn-primary" href="login">Log in</a>
+    </NotAuthorized>
+</AuthorizeView>

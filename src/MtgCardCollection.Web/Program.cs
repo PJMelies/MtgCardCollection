@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.Extensions.Options;
 using MtgCardCollection.Infrastructure;
 using MtgCardCollection.Infrastructure.Scryfall;
@@ -18,8 +19,8 @@ builder.Services.AddInfrastructure(
 builder.Services.Configure<AuthenticationSettings>(builder.Configuration.GetSection(AuthenticationSettings.SectionName));
 
 // Cookies is the default (and challenge) scheme, so an anonymous request for a protected page goes to /login.
-// Google is only challenged explicitly, from GET /account/login.
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+// External providers are only challenged explicitly, from GET /account/login?provider=...
+var authentication = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>
     {
         o.LoginPath = "/login";
@@ -30,32 +31,36 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         o.Cookie.SameSite = SameSiteMode.Lax;
         o.ExpireTimeSpan = TimeSpan.FromDays(14);
         o.SlidingExpiration = true;
-    })
-    .AddGoogle(o =>
+    });
+
+// Register Google only when its secrets are present. An unconfigured Google handler throws on every request (the
+// auth middleware asks each remote handler whether it owns the callback path), which would take down public pages.
+var googleClientId = builder.Configuration["Authentication:Google:ClientId"];
+var googleClientSecret = builder.Configuration["Authentication:Google:ClientSecret"];
+var googleConfigured = !string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(googleClientSecret);
+if (googleConfigured)
+{
+    authentication.AddGoogle(GoogleDefaults.AuthenticationScheme, "Google", o =>
     {
-        // Missing values are reported by the startup check below, after Build(), so `dotnet ef` still works without secrets.
-        o.ClientId = builder.Configuration["Authentication:Google:ClientId"] ?? "";
-        o.ClientSecret = builder.Configuration["Authentication:Google:ClientSecret"] ?? "";
+        o.ClientId = googleClientId!;
+        o.ClientSecret = googleClientSecret!;
         o.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
         o.AccessDeniedPath = "/access-denied";
         o.Events.OnCreatingTicket = GoogleSignInHandler.OnCreatingTicketAsync;
         o.Events.OnRemoteFailure = GoogleSignInHandler.OnRemoteFailure;
     });
+}
+
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 
 var app = builder.Build();
 
-// The Google handler validates its options on the first request (the auth middleware asks every remote handler
-// whether it owns the callback path), which surfaces as a cryptic per-request exception. Fail at startup instead.
-// This runs after Build() because EF design-time tooling stops the app at Build() and needs no secrets.
-string[] missingSecrets = [.. new[] { "Authentication:Google:ClientId", "Authentication:Google:ClientSecret" }
-    .Where(key => string.IsNullOrWhiteSpace(app.Configuration[key]))];
-if (missingSecrets.Length > 0)
+if (!googleConfigured)
 {
-    throw new InvalidOperationException(
-        $"Missing configuration: {string.Join(", ", missingSecrets)}. In development, set them with "
-        + "`dotnet user-secrets set <key> <value> --project src/MtgCardCollection.Web`.");
+    app.Logger.LogWarning(
+        "Google sign-in is disabled: set Authentication:Google:ClientId and Authentication:Google:ClientSecret "
+        + "(dotnet user-secrets in development) and restart.");
 }
 
 if (app.Services.GetRequiredService<IOptions<AuthenticationSettings>>().Value.AllowedEmails.Length == 0)

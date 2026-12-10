@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.Google;
 
 namespace MtgCardCollection.Web.Auth;
 
@@ -15,16 +14,19 @@ internal static class AccountEndpoints
     {
         var account = endpoints.MapGroup("/account");
 
-        account.MapGet("/login", (string? returnUrl) =>
-                Results.Challenge(
-                    new AuthenticationProperties { RedirectUri = ReturnUrl.Sanitize(returnUrl) },
-                    [GoogleDefaults.AuthenticationScheme]))
+        // GET /account/login?provider=Google&returnUrl=/ issues the provider's challenge.
+        account.MapGet("/login", async (string? provider, string? returnUrl, IAuthenticationSchemeProvider schemes) =>
+                await ExternalProviders.IsRegisteredAsync(schemes, provider)
+                    ? Results.Challenge(
+                        new AuthenticationProperties { RedirectUri = ReturnUrl.Sanitize(returnUrl) },
+                        [provider!])
+                    : Results.LocalRedirect("/login"))
             .AllowAnonymous();
 
         account.MapPost("/logout", async (HttpContext context) =>
             {
                 await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return Results.LocalRedirect("/login");
+                return Results.LocalRedirect("/");
             })
             .WithMetadata(new RequireAntiforgeryTokenAttribute());
 
