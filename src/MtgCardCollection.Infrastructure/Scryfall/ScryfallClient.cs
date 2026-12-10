@@ -1,0 +1,180 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using MtgCardCollection.Core.Entities;
+using MtgCardCollection.Core.Scryfall;
+
+namespace MtgCardCollection.Infrastructure.Scryfall;
+
+/// <summary>
+/// The only way the app talks to Scryfall. Headers and rate limiting are configured in
+/// <see cref="DependencyInjection.AddInfrastructure"/>.
+/// </summary>
+internal sealed class ScryfallClient(
+    HttpClient http,
+    IMemoryCache cache,
+    IOptions<ScryfallOptions> options,
+    TimeProvider time,
+    ILogger<ScryfallClient> logger) : IScryfallClient
+{
+    internal const int MinAutocompleteLength = 2;
+
+    // unique=prints returns 175 cards per page; even the most reprinted cards fit in a handful of pages.
+    private const int MaxSearchPages = 10;
+
+    public async Task<IReadOnlyList<string>> AutocompleteAsync(string query, CancellationToken cancellationToken)
+    {
+        query = query.Trim();
+        if (query.Length < MinAutocompleteLength)
+        {
+            return [];
+        }
+
+        var key = "scryfall:autocomplete:" + query.ToLowerInvariant();
+        if (cache.TryGetValue(key, out IReadOnlyList<string>? cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        var catalog = await GetAsync<ScryfallCatalogDto>($"cards/autocomplete?q={Uri.EscapeDataString(query)}", cancellationToken);
+        IReadOnlyList<string> names = catalog?.Data ?? [];
+        cache.Set(key, names, options.Value.ResponseCacheDuration);
+        return names;
+    }
+
+    public async Task<IReadOnlyList<Card>> SearchPrintsAsync(string exactName, CancellationToken cancellationToken)
+    {
+        exactName = exactName.Trim();
+        if (exactName.Length == 0)
+        {
+            return [];
+        }
+
+        var key = "scryfall:prints:" + exactName.ToLowerInvariant();
+        if (!cache.TryGetValue(key, out CachedCards? cached) || cached is null)
+        {
+            cached = await FetchPrintsAsync(exactName, cancellationToken);
+            cache.Set(key, cached, options.Value.ResponseCacheDuration);
+        }
+
+        // Map on every call so callers get fresh entity instances they're free to attach or mutate.
+        return [.. cached.Cards.Select(c => ScryfallCardMapper.ToCard(c.Dto, c.RawJson, cached.FetchedUtc))];
+    }
+
+    public async Task<Card?> GetCardAsync(Guid scryfallId, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync($"cards/{scryfallId:D}", cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken);
+        var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+        var dto = Deserialize<ScryfallCardDto>(raw);
+        return ScryfallCardMapper.ToCard(dto, raw, time.GetUtcNow().UtcDateTime);
+    }
+
+    private async Task<CachedCards> FetchPrintsAsync(string exactName, CancellationToken cancellationToken)
+    {
+        var fetchedUtc = time.GetUtcNow().UtcDateTime;
+        var cards = new List<CachedCard>();
+        var q = Uri.EscapeDataString($"!\"{exactName}\"");
+        string? url = $"cards/search?q={q}&unique=prints&order=released";
+
+        for (var page = 0; url is not null && page < MaxSearchPages; page++)
+        {
+            var list = await GetAsync<ScryfallListDto>(url, cancellationToken);
+            if (list is null)
+            {
+                break; // 404 = no matches, which Scryfall reports as an error object.
+            }
+
+            foreach (var element in list.Data)
+            {
+                cards.Add(new CachedCard(element.Deserialize<ScryfallCardDto>(ScryfallJson.Options)!, element.GetRawText()));
+            }
+
+            url = list.HasMore ? list.NextPage : null;
+        }
+
+        if (url is not null)
+        {
+            logger.LogWarning("Stopped paging prints of {CardName} after {Pages} pages", exactName, MaxSearchPages);
+        }
+
+        return new CachedCards(cards, fetchedUtc);
+    }
+
+    /// <summary>GETs and deserializes <paramref name="url"/>; returns null on 404.</summary>
+    private async Task<T?> GetAsync<T>(string url, CancellationToken cancellationToken)
+        where T : class
+    {
+        using var response = await SendAsync(url, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken);
+        var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+        return Deserialize<T>(raw);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await http.GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ScryfallException("Scryfall could not be reached.", innerException: ex);
+        }
+    }
+
+    private async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string? details = null;
+        try
+        {
+            var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+            details = JsonSerializer.Deserialize<ScryfallErrorDto>(raw, ScryfallJson.Options)?.Details;
+        }
+        catch (JsonException)
+        {
+            // Not an error object (e.g. a proxy error page); fall back to the status code.
+        }
+
+        logger.LogWarning(
+            "Scryfall request {Path} failed with {StatusCode}: {Details}",
+            response.RequestMessage?.RequestUri?.AbsolutePath,
+            (int)response.StatusCode,
+            details);
+        throw new ScryfallException(details ?? $"Scryfall returned HTTP {(int)response.StatusCode}.", (int)response.StatusCode);
+    }
+
+    private static T Deserialize<T>(string raw)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(raw, ScryfallJson.Options)
+                ?? throw new ScryfallException("Scryfall returned an empty response.");
+        }
+        catch (JsonException ex)
+        {
+            throw new ScryfallException("Scryfall returned an unexpected response.", innerException: ex);
+        }
+    }
+
+    private sealed record CachedCard(ScryfallCardDto Dto, string RawJson);
+
+    private sealed record CachedCards(List<CachedCard> Cards, DateTime FetchedUtc);
+}

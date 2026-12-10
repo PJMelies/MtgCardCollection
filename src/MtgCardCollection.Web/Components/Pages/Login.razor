@@ -1,0 +1,20 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+
+<PageTitle>Sign in</PageTitle>
+
+<h1>Sign in</h1>
+
+<p>Sign in to see and manage your collection.</p>
+
+@* data-enhance-nav="false": a full page load, so the request reaches the /account/login endpoint and Google. *@
+<a class="btn btn-primary" href="@LoginUrl" data-enhance-nav="false">Sign in with Google</a>
+
+@code {
+    // The cookie handler appends ?ReturnUrl=...; query binding is case-insensitive.
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    private string LoginUrl => $"account/login?returnUrl={Uri.EscapeDataString(Auth.ReturnUrl.Sanitize(ReturnUrl))}";
+}
