@@ -10,7 +10,7 @@ public class CollectionEntry
 
     public Guid ScryfallId { get; set; }
 
-    public Card Card { get; set; } = null!;
+    public Printing Printing { get; set; } = null!;
 
     public Finish Finish { get; set; }
 

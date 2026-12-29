@@ -44,7 +44,7 @@ internal sealed class ScryfallClient(
         return names;
     }
 
-    public async Task<IReadOnlyList<Card>> SearchPrintsAsync(string exactName, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Printing>> SearchPrintingsAsync(string exactName, CancellationToken cancellationToken)
     {
         exactName = exactName.Trim();
         if (exactName.Length == 0)
@@ -55,15 +55,15 @@ internal sealed class ScryfallClient(
         var key = "scryfall:prints:" + exactName.ToLowerInvariant();
         if (!cache.TryGetValue(key, out CachedCards? cached) || cached is null)
         {
-            cached = await FetchPrintsAsync(exactName, cancellationToken);
+            cached = await FetchPrintingsAsync(exactName, cancellationToken);
             cache.Set(key, cached, options.Value.ResponseCacheDuration);
         }
 
         // Map on every call so callers get fresh entity instances they're free to attach or mutate.
-        return [.. cached.Cards.Select(c => ScryfallCardMapper.ToCard(c.Dto, c.RawJson, cached.FetchedUtc))];
+        return [.. cached.Cards.Select(c => ScryfallPrintingMapper.ToPrinting(c.Dto, c.RawJson, cached.FetchedUtc))];
     }
 
-    public async Task<Card?> GetCardAsync(Guid scryfallId, CancellationToken cancellationToken)
+    public async Task<Printing?> GetPrintingAsync(Guid scryfallId, CancellationToken cancellationToken)
     {
         using var response = await SendAsync($"cards/{scryfallId:D}", cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -74,10 +74,10 @@ internal sealed class ScryfallClient(
         await EnsureSuccessAsync(response, cancellationToken);
         var raw = await response.Content.ReadAsStringAsync(cancellationToken);
         var dto = Deserialize<ScryfallCardDto>(raw);
-        return ScryfallCardMapper.ToCard(dto, raw, time.GetUtcNow().UtcDateTime);
+        return ScryfallPrintingMapper.ToPrinting(dto, raw, time.GetUtcNow().UtcDateTime);
     }
 
-    private async Task<CachedCards> FetchPrintsAsync(string exactName, CancellationToken cancellationToken)
+    private async Task<CachedCards> FetchPrintingsAsync(string exactName, CancellationToken cancellationToken)
     {
         var fetchedUtc = time.GetUtcNow().UtcDateTime;
         var cards = new List<CachedCard>();

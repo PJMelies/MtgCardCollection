@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace MtgCardCollection.Infrastructure.Scryfall;
 
 // Shapes follow https://scryfall.com/docs/api (cards, lists, catalogs, errors). Only the fields we use are
-// declared; everything else is ignored on read and kept verbatim in Card.RawJson.
+// declared; everything else is ignored on read and kept verbatim in Printing.RawJson.
 
 /// <summary>A List object. Card JSON is kept raw so each card's original text can be stored.</summary>
 internal sealed record ScryfallListDto(

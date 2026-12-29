@@ -8,8 +8,8 @@ public interface IScryfallClient
     Task<IReadOnlyList<string>> AutocompleteAsync(string query, CancellationToken cancellationToken);
 
     /// <summary>Every printing of the card with exactly this name. Returns empty when nothing matches.</summary>
-    Task<IReadOnlyList<Card>> SearchPrintsAsync(string exactName, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Printing>> SearchPrintingsAsync(string exactName, CancellationToken cancellationToken);
 
     /// <summary>One printing by Scryfall id, or null if it doesn't exist.</summary>
-    Task<Card?> GetCardAsync(Guid scryfallId, CancellationToken cancellationToken);
+    Task<Printing?> GetPrintingAsync(Guid scryfallId, CancellationToken cancellationToken);
 }

@@ -73,11 +73,11 @@ public sealed class ScryfallClientTests : IDisposable
     {
         _http.Route(PrintsNormal, HttpStatusCode.OK, Fixtures.Read("search-prints-normal.json"));
 
-        var cards = await Client.SearchPrintsAsync("Asmoranomardicadaistinaculdacar", CancellationToken.None);
+        var printings = await Client.SearchPrintingsAsync("Asmoranomardicadaistinaculdacar", CancellationToken.None);
 
-        Assert.Equal(6, cards.Count);
-        Assert.All(cards, c => Assert.Equal("Asmoranomardicadaistinaculdacar", c.Name));
-        Assert.Equal(cards.Count, cards.Select(c => c.ScryfallId).Distinct().Count());
+        Assert.Equal(6, printings.Count);
+        Assert.All(printings, c => Assert.Equal("Asmoranomardicadaistinaculdacar", c.Name));
+        Assert.Equal(printings.Count, printings.Select(c => c.ScryfallId).Distinct().Count());
     }
 
     [Fact]
@@ -85,9 +85,9 @@ public sealed class ScryfallClientTests : IDisposable
     {
         _http.Route(PrintsMissing, HttpStatusCode.NotFound, Fixtures.Read("search-empty-404.json"));
 
-        var cards = await Client.SearchPrintsAsync("Not A Card", CancellationToken.None);
+        var printings = await Client.SearchPrintingsAsync("Not A Card", CancellationToken.None);
 
-        Assert.Empty(cards);
+        Assert.Empty(printings);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class ScryfallClientTests : IDisposable
             """{"object":"error","code":"bad_request","status":400,"details":"All of your terms were ignored."}""");
 
         var ex = await Assert.ThrowsAsync<ScryfallException>(
-            () => Client.SearchPrintsAsync("Not A Card", CancellationToken.None));
+            () => Client.SearchPrintingsAsync("Not A Card", CancellationToken.None));
 
         Assert.Equal(400, ex.StatusCode);
         Assert.Equal("All of your terms were ignored.", ex.Message);

@@ -2,11 +2,11 @@ using MtgCardCollection.Core.Entities;
 
 namespace MtgCardCollection.Infrastructure.Scryfall;
 
-internal static class ScryfallCardMapper
+internal static class ScryfallPrintingMapper
 {
     private const string FaceSeparator = " // ";
 
-    public static Card ToCard(ScryfallCardDto dto, string rawJson, DateTime syncedUtc)
+    public static Printing ToPrinting(ScryfallCardDto dto, string rawJson, DateTime syncedUtc)
     {
         var faces = dto.CardFaces ?? [];
         var front = faces.FirstOrDefault();
@@ -15,7 +15,7 @@ internal static class ScryfallCardMapper
         // oracle id; those then live on card_faces[].
         var images = dto.ImageUris ?? front?.ImageUris;
 
-        return new Card
+        return new Printing
         {
             ScryfallId = dto.Id,
             OracleId = dto.OracleId ?? front?.OracleId,

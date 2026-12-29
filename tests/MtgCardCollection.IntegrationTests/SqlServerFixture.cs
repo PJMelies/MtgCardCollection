@@ -46,7 +46,7 @@ public sealed class SqlServerFixture : IAsyncLifetime, IDbContextFactory<AppDbCo
             DELETE FROM CollectionEntries;
             DELETE FROM UserLogins;
             DELETE FROM AppUsers;
-            DELETE FROM Cards;
+            DELETE FROM Printings;
             """);
     }
 }

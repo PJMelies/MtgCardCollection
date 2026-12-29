@@ -51,7 +51,60 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
                     b.ToTable("AppUsers", (string)null);
                 });
 
-            modelBuilder.Entity("MtgCardCollection.Core.Entities.Card", b =>
+            modelBuilder.Entity("MtgCardCollection.Core.Entities.CollectionEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Condition")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Finish")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasDefaultValue("en");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ScryfallId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ScryfallId");
+
+                    b.HasIndex("UserId", "ScryfallId", "Finish", "Condition", "Language")
+                        .IsUnique();
+
+                    b.ToTable("CollectionEntries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CollectionEntries_Quantity_Positive", "[Quantity] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("MtgCardCollection.Core.Entities.Printing", b =>
                 {
                     b.Property<Guid>("ScryfallId")
                         .HasColumnType("uniqueidentifier");
@@ -60,6 +113,11 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("CollectorNumberSort")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("int")
+                        .HasComputedColumnSql("TRY_CAST(NULLIF(REVERSE(LEFT(SUBSTRING(REVERSE([CollectorNumber]) COLLATE Latin1_General_BIN2, PATINDEX('%[0-9]%', REVERSE([CollectorNumber]) COLLATE Latin1_General_BIN2), 20) + 'x', PATINDEX('%[^0-9]%', SUBSTRING(REVERSE([CollectorNumber]) COLLATE Latin1_General_BIN2, PATINDEX('%[0-9]%', REVERSE([CollectorNumber]) COLLATE Latin1_General_BIN2), 20) + 'x') - 1)), '') AS int)", true);
 
                     b.Property<string>("Finishes")
                         .IsRequired()
@@ -128,60 +186,7 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SetCode", "CollectorNumber");
 
-                    b.ToTable("Cards", (string)null);
-                });
-
-            modelBuilder.Entity("MtgCardCollection.Core.Entities.CollectionEntry", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("Condition")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("nvarchar(10)");
-
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Finish")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("nvarchar(10)");
-
-                    b.Property<string>("Language")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(10)
-                        .HasColumnType("nvarchar(10)")
-                        .HasDefaultValue("en");
-
-                    b.Property<int>("Quantity")
-                        .HasColumnType("int");
-
-                    b.Property<Guid>("ScryfallId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("UpdatedUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int>("UserId")
-                        .HasColumnType("int");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ScryfallId");
-
-                    b.HasIndex("UserId", "ScryfallId", "Finish", "Condition", "Language")
-                        .IsUnique();
-
-                    b.ToTable("CollectionEntries", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_CollectionEntries_Quantity_Positive", "[Quantity] > 0");
-                        });
+                    b.ToTable("Printings", (string)null);
                 });
 
             modelBuilder.Entity("MtgCardCollection.Core.Entities.UserLogin", b =>
@@ -217,7 +222,7 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("MtgCardCollection.Core.Entities.CollectionEntry", b =>
                 {
-                    b.HasOne("MtgCardCollection.Core.Entities.Card", "Card")
+                    b.HasOne("MtgCardCollection.Core.Entities.Printing", "Printing")
                         .WithMany()
                         .HasForeignKey("ScryfallId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -229,7 +234,7 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Card");
+                    b.Navigation("Printing");
 
                     b.Navigation("User");
                 });

@@ -21,7 +21,7 @@ internal sealed class CollectionEntryConfiguration : IEntityTypeConfiguration<Co
             .HasForeignKey(e => e.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasOne(e => e.Card)
+        builder.HasOne(e => e.Printing)
             .WithMany()
             .HasForeignKey(e => e.ScryfallId)
             .OnDelete(DeleteBehavior.Restrict);

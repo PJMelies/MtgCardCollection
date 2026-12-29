@@ -9,7 +9,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<UserLogin> UserLogins => Set<UserLogin>();
 
-    public DbSet<Card> Cards => Set<Card>();
+    public DbSet<Printing> Printings => Set<Printing>();
 
     public DbSet<CollectionEntry> CollectionEntries => Set<CollectionEntry>();
 

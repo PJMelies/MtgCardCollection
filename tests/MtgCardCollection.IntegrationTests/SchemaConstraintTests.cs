@@ -7,17 +7,17 @@ public class SchemaConstraintTests(SqlServerFixture db) : DatabaseTest(db)
 {
     private static readonly DateTime Now = DateTime.UtcNow;
 
-    private async Task<(int UserId, Guid CardId)> SeedAsync()
+    private async Task<(int UserId, Guid PrintingId)> SeedAsync(string collectorNumber = "1638★")
     {
         await using var ctx = Db.CreateDbContext();
         var user = new AppUser { Email = "me@example.com", DisplayName = "Me", CreatedUtc = Now, LastLoginUtc = Now };
-        var card = new Card
+        var printing = new Printing
         {
             ScryfallId = Guid.NewGuid(),
             Name = "Lightning Bolt",
             SetCode = "sld",
             SetName = "Secret Lair Drop",
-            CollectorNumber = "1638★",
+            CollectorNumber = collectorNumber,
             Lang = "en",
             Rarity = "rare",
             Finishes = [Finish.Nonfoil, Finish.Foil],
@@ -25,15 +25,15 @@ public class SchemaConstraintTests(SqlServerFixture db) : DatabaseTest(db)
             RawJson = "{}",
             SyncedUtc = Now,
         };
-        ctx.AddRange(user, card);
+        ctx.AddRange(user, printing);
         await ctx.SaveChangesAsync();
-        return (user.Id, card.ScryfallId);
+        return (user.Id, printing.ScryfallId);
     }
 
-    private static CollectionEntry Entry(int userId, Guid cardId, int quantity = 1) => new()
+    private static CollectionEntry Entry(int userId, Guid printingId, int quantity = 1) => new()
     {
         UserId = userId,
-        ScryfallId = cardId,
+        ScryfallId = printingId,
         Finish = Finish.Foil,
         Condition = Condition.NM,
         Language = "en",
@@ -43,23 +43,40 @@ public class SchemaConstraintTests(SqlServerFixture db) : DatabaseTest(db)
     };
 
     [Fact]
-    public async Task Card_round_trips_finishes_and_odd_collector_number()
+    public async Task Printing_round_trips_finishes_and_odd_collector_number()
     {
-        var (_, cardId) = await SeedAsync();
+        var (_, printingId) = await SeedAsync();
 
         await using var ctx = Db.CreateDbContext();
-        var card = await ctx.Cards.SingleAsync(c => c.ScryfallId == cardId);
-        Assert.Equal("1638★", card.CollectorNumber);
-        Assert.Equal([Finish.Nonfoil, Finish.Foil], card.Finishes);
+        var printing = await ctx.Printings.SingleAsync(p => p.ScryfallId == printingId);
+        Assert.Equal("1638★", printing.CollectorNumber);
+        Assert.Equal([Finish.Nonfoil, Finish.Foil], printing.Finishes);
+    }
+
+    [Theory]
+    [InlineData("7", 7)]
+    [InlineData("10a", 10)]
+    [InlineData("1638★", 1638)]
+    [InlineData("MH2-186", 186)]
+    [InlineData("A²", null)]
+    [InlineData("★", null)]
+    [InlineData("99999999999", null)] // overflows int
+    public async Task Collector_number_sort_is_the_last_run_of_digits(string collectorNumber, int? expected)
+    {
+        var (_, printingId) = await SeedAsync(collectorNumber);
+
+        await using var ctx = Db.CreateDbContext();
+        var printing = await ctx.Printings.SingleAsync(p => p.ScryfallId == printingId);
+        Assert.Equal(expected, printing.CollectorNumberSort);
     }
 
     [Fact]
     public async Task Enums_are_stored_as_strings()
     {
-        var (userId, cardId) = await SeedAsync();
+        var (userId, printingId) = await SeedAsync();
         await using (var ctx = Db.CreateDbContext())
         {
-            ctx.CollectionEntries.Add(Entry(userId, cardId));
+            ctx.CollectionEntries.Add(Entry(userId, printingId));
             await ctx.SaveChangesAsync();
         }
 
@@ -73,9 +90,9 @@ public class SchemaConstraintTests(SqlServerFixture db) : DatabaseTest(db)
     [Fact]
     public async Task Quantity_must_be_positive()
     {
-        var (userId, cardId) = await SeedAsync();
+        var (userId, printingId) = await SeedAsync();
         await using var ctx = Db.CreateDbContext();
-        ctx.CollectionEntries.Add(Entry(userId, cardId, quantity: 0));
+        ctx.CollectionEntries.Add(Entry(userId, printingId, quantity: 0));
 
         await Assert.ThrowsAsync<DbUpdateException>(() => ctx.SaveChangesAsync());
     }
@@ -83,9 +100,9 @@ public class SchemaConstraintTests(SqlServerFixture db) : DatabaseTest(db)
     [Fact]
     public async Task Entry_combination_is_unique_per_user()
     {
-        var (userId, cardId) = await SeedAsync();
+        var (userId, printingId) = await SeedAsync();
         await using var ctx = Db.CreateDbContext();
-        ctx.CollectionEntries.AddRange(Entry(userId, cardId), Entry(userId, cardId));
+        ctx.CollectionEntries.AddRange(Entry(userId, printingId), Entry(userId, printingId));
 
         await Assert.ThrowsAsync<DbUpdateException>(() => ctx.SaveChangesAsync());
     }

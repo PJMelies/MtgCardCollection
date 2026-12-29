@@ -1,7 +1,7 @@
 namespace MtgCardCollection.Core.Entities;
 
 /// <summary>Local cache of one Scryfall printing.</summary>
-public class Card
+public class Printing
 {
     public Guid ScryfallId { get; set; }
 
@@ -16,6 +16,12 @@ public class Card
 
     /// <summary>Not numeric: values like "123a" and "1638★" exist.</summary>
     public required string CollectorNumber { get; set; }
+
+    /// <summary>
+    /// The last run of digits in <see cref="CollectorNumber"/> ("10a" is 10, "MH2-186" is 186), for sorting in
+    /// binder order. Computed by the database; null when there are no digits.
+    /// </summary>
+    public int? CollectorNumberSort { get; private set; }
 
     public required string Lang { get; set; }
 
