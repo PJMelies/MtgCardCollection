@@ -1,0 +1,319 @@
+@using MtgCardCollection.Core.Scryfall
+@implements IDisposable
+@inject IScryfallClient Scryfall
+@inject ICollectionService Collections
+@inject ILogger<CardSearch> Logger
+
+<section class="mb-4" aria-label="Add a card">
+    <input @ref="_input" type="search" class="form-control search" placeholder="Search for a card to add"
+           aria-label="Search for a card to add" autocomplete="off" value="@_text"
+           @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" />
+
+    @if (_suggestions.Count > 0)
+    {
+        <div class="list-group search suggestions">
+            @foreach (var name in _suggestions)
+            {
+                <button type="button" class="list-group-item list-group-item-action py-1" @key="name"
+                        @onclick="() => PickNameAsync(name)">@name</button>
+            }
+        </div>
+    }
+
+    <div role="status" class="mt-2">
+        @if (_searching)
+        {
+            <span class="text-body-secondary">Searching…</span>
+        }
+        else if (_message is not null)
+        {
+            <div class="alert @(_messageIsError ? "alert-warning" : "alert-success") py-2 mb-0">@_message</div>
+        }
+    </div>
+
+    @if (_printings.Count > 0)
+    {
+        <div class="d-flex flex-wrap align-items-center gap-3 my-2">
+            <strong>@_printings[0].Name</strong>
+            <span class="text-body-secondary">@_printings.Count @(_printings.Count == 1 ? "printing" : "printings")</span>
+            @if (Sets.Count > 1)
+            {
+                <select class="form-select form-select-sm w-auto" aria-label="Set" @bind="_setCode">
+                    <option value="">All sets</option>
+                    @foreach (var set in Sets)
+                    {
+                        <option value="@set.SetCode">@set.SetName</option>
+                    }
+                </select>
+            }
+        </div>
+
+        <div class="printings d-flex flex-wrap gap-2">
+            @foreach (var printing in _printings.Where(p => string.IsNullOrEmpty(_setCode) || p.SetCode == _setCode))
+            {
+                var selected = printing == _selected;
+                <button type="button" class="printing btn btn-sm @(selected ? "btn-primary" : "btn-outline-secondary")"
+                        @key="printing.ScryfallId" aria-pressed="@(selected ? "true" : "false")"
+                        disabled="@_adding" @onclick="() => Select(printing)">
+                    @if (printing.ImageSmallUri is not null)
+                    {
+                        <img src="@printing.ImageSmallUri" alt="" width="146" height="204" loading="lazy" />
+                    }
+                    <span class="d-block">@printing.SetName</span>
+                    <span class="d-block">
+                        #@printing.CollectorNumber@(printing.Lang == "en" ? "" : $" · {CardLanguages.NameOf(printing.Lang)}")
+                    </span>
+                </button>
+            }
+        </div>
+    }
+
+    @if (_selected is { } card)
+    {
+        <form class="d-flex flex-wrap align-items-end gap-2 mt-3" @onsubmit="AddAsync">
+            <label>
+                Finish
+                <select class="form-select form-select-sm" name="finish" @bind="_finish">
+                    @foreach (var finish in card.Finishes)
+                    {
+                        <option value="@finish">@finish</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Condition
+                <select class="form-select form-select-sm" name="condition" @bind="_condition">
+                    @foreach (var condition in Enum.GetValues<Condition>())
+                    {
+                        <option value="@condition">@condition</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Language
+                <select class="form-select form-select-sm" name="language" @bind="_language">
+                    @foreach (var language in CardLanguages.For(card.Lang))
+                    {
+                        <option value="@language">@CardLanguages.NameOf(language)</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Quantity
+                <input type="number" class="form-control form-control-sm quantity" name="quantity" min="1" max="@MaxQuantity"
+                       @bind="Quantity" />
+            </label>
+            <button type="submit" class="btn btn-sm btn-primary" disabled="@_adding">Add</button>
+        </form>
+    }
+</section>
+
+@code {
+    private const int MinSearchLength = 2;
+    private const int MaxQuantity = 999;
+    private static readonly TimeSpan SearchDelay = TimeSpan.FromMilliseconds(300);
+
+    private readonly CancellationTokenSource _disposed = new();
+
+    private ElementReference _input;
+    private CancellationTokenSource? _search;
+    private string _text = "";
+    private IReadOnlyList<string> _suggestions = [];
+    private IReadOnlyList<Printing> _printings = [];
+    private string? _setCode;
+    private Printing? _selected;
+    private bool _searching;
+    private bool _adding;
+    private string? _message;
+    private bool _messageIsError;
+
+    private Finish _finish;
+    private Condition _condition = Condition.NM; // kept between adds, for working through a pile
+    private string _language = "en";
+
+    private int Quantity
+    {
+        get;
+        set => field = Math.Clamp(value, 1, MaxQuantity);
+    } = 1;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    /// <summary>Raised after a card has been added.</summary>
+    [Parameter]
+    public EventCallback OnAdded { get; set; }
+
+    private List<Printing> Sets => [.. _printings.DistinctBy(p => p.SetCode).OrderBy(p => p.SetName)];
+
+    private async Task OnInputAsync(ChangeEventArgs e)
+    {
+        var token = StartSearch();
+        _text = e.Value?.ToString() ?? "";
+        ClearResults();
+        _message = null;
+        if (_text.Trim().Length < MinSearchLength)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(SearchDelay, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        var names = await QueryAsync(() => Scryfall.AutocompleteAsync(_text, token), token);
+        if (names is null)
+        {
+            return;
+        }
+
+        _suggestions = names;
+        if (names.Count == 0)
+        {
+            ShowError("No card names match.");
+        }
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs e) =>
+        e.Key == "Enter" && _suggestions.Count > 0 ? PickNameAsync(_suggestions[0]) : Task.CompletedTask;
+
+    private async Task PickNameAsync(string name)
+    {
+        var token = StartSearch();
+        _text = name;
+        ClearResults();
+        _message = null;
+
+        var printings = await QueryAsync(() => Scryfall.SearchPrintingsAsync(name, token), token);
+        if (printings is null)
+        {
+            return;
+        }
+
+        _printings = printings;
+        if (printings.Count == 0)
+        {
+            ShowError($"{name} has no paper printings.");
+        }
+    }
+
+    private void Select(Printing printing)
+    {
+        if (printing.Finishes.Count == 0)
+        {
+            _selected = null;
+            ShowError("Scryfall doesn't list a finish for this printing, so it can't be added.");
+            return;
+        }
+
+        _message = null;
+        _selected = printing;
+        _finish = printing.Finishes[0];
+        _language = printing.Lang;
+        Quantity = 1;
+    }
+
+    private async Task AddAsync()
+    {
+        if (_adding || _selected is not { } printing)
+        {
+            return;
+        }
+
+        _adding = true;
+        try
+        {
+            var userId = (await AuthenticationState).User.GetUserId();
+            var added = Quantity;
+            var details = new EntryDetails(_finish, _condition, _language);
+            var total = await Collections.AddAsync(userId, printing, details, added, _disposed.Token);
+
+            StartSearch(); // drop any search still running, so it can't fill the cleared panel
+            _text = "";
+            ClearResults();
+            _message = $"Added {added}× {printing.Name} (now {total}).";
+            _messageIsError = false;
+        }
+        catch (CollectionException ex)
+        {
+            ShowError(ex.Message);
+            return;
+        }
+        finally
+        {
+            _adding = false;
+        }
+
+        await _input.FocusAsync();
+        await OnAdded.InvokeAsync();
+    }
+
+    /// <summary>Cancels the previous search, so an older, slower answer can't replace a newer one.</summary>
+    private CancellationToken StartSearch()
+    {
+        _search?.Cancel();
+        _search?.Dispose();
+        _search = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
+        _searching = false;
+        return _search.Token;
+    }
+
+    /// <summary>Runs a Scryfall query. Returns null if it failed or a newer search has started.</summary>
+    private async Task<T?> QueryAsync<T>(Func<Task<T>> query, CancellationToken token)
+        where T : class
+    {
+        _searching = true;
+        StateHasChanged();
+        try
+        {
+            var result = await query();
+            if (token.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            _searching = false;
+            return result;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (ScryfallException ex)
+        {
+            Logger.LogWarning(ex, "Card search failed");
+            if (!token.IsCancellationRequested)
+            {
+                _searching = false;
+                ShowError("Scryfall isn't answering right now. Try again in a moment.");
+            }
+
+            return null;
+        }
+    }
+
+    private void ClearResults()
+    {
+        _suggestions = [];
+        _printings = [];
+        _setCode = null;
+        _selected = null;
+    }
+
+    private void ShowError(string message)
+    {
+        _message = message;
+        _messageIsError = true;
+    }
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _search?.Dispose();
+    }
+}

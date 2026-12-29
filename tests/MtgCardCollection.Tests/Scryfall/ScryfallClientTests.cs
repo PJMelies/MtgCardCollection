@@ -8,8 +8,8 @@ namespace MtgCardCollection.Tests.Scryfall;
 
 public sealed class ScryfallClientTests : IDisposable
 {
-    private const string PrintsNormal = "/cards/search?q=%21%22Asmoranomardicadaistinaculdacar%22&unique=prints&order=released";
-    private const string PrintsMissing = "/cards/search?q=%21%22Not%20A%20Card%22&unique=prints&order=released";
+    private const string PrintsNormal = "/cards/search?q=%21%22Asmoranomardicadaistinaculdacar%22%20game%3Apaper&unique=prints&order=released";
+    private const string PrintsMissing = "/cards/search?q=%21%22Not%20A%20Card%22%20game%3Apaper&unique=prints&order=released";
 
     private readonly FakeHttpHandler _http = new();
     private readonly ServiceProvider _services;

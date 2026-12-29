@@ -81,7 +81,7 @@ internal sealed class ScryfallClient(
     {
         var fetchedUtc = time.GetUtcNow().UtcDateTime;
         var cards = new List<CachedCard>();
-        var q = Uri.EscapeDataString($"!\"{exactName}\"");
+        var q = Uri.EscapeDataString($"!\"{exactName}\" game:paper");
         string? url = $"cards/search?q={q}&unique=prints&order=released";
 
         for (var page = 0; url is not null && page < MaxSearchPages; page++)
@@ -132,6 +132,10 @@ internal sealed class ScryfallClient(
         catch (HttpRequestException ex)
         {
             throw new ScryfallException("Scryfall could not be reached.", innerException: ex);
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ScryfallException("Scryfall took too long to answer.", innerException: ex);
         }
     }
 

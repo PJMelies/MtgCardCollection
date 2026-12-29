@@ -6,6 +6,8 @@
 
 <h1>My collection</h1>
 
+<CardSearch OnAdded="() => _grid.RefreshDataAsync()" />
+
 <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
     <input type="search" class="form-control filter" placeholder="Filter by card, set or set code"
            aria-label="Filter by card, set or set code" @oninput="OnFilterInputAsync" />
@@ -26,7 +28,7 @@
 
 @if (_page?.EntryCount == 0)
 {
-    <p>@(string.IsNullOrWhiteSpace(_filter) ? "Your collection is empty." : "Nothing matches that filter.")</p>
+    <p>@(string.IsNullOrWhiteSpace(_filter) ? "Your collection is empty. Search for a card above to add it." : "Nothing matches that filter.")</p>
 }
 
 @* The grid stays in place when empty because it does the loading. *@

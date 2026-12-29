@@ -7,7 +7,7 @@ public interface IScryfallClient
     /// <summary>Up to 20 English card names. Returns empty for queries shorter than 2 characters.</summary>
     Task<IReadOnlyList<string>> AutocompleteAsync(string query, CancellationToken cancellationToken);
 
-    /// <summary>Every printing of the card with exactly this name. Returns empty when nothing matches.</summary>
+    /// <summary>Every paper printing of the card with exactly this name, newest first. Returns empty when nothing matches.</summary>
     Task<IReadOnlyList<Printing>> SearchPrintingsAsync(string exactName, CancellationToken cancellationToken);
 
     /// <summary>One printing by Scryfall id, or null if it doesn't exist.</summary>

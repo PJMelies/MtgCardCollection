@@ -3,10 +3,7 @@
 Personal Magic: The Gathering collection organizer. Sign in with Google → see my collection → search Scryfall → add specific printings to my collection.
 
 ## Status
-Scaffolding is done: solution, auth, DbContext, Scryfall client. The **v1 features** come in three branches:
-1. `feature/rename-card-to-printing`: `Card` → `Printing`, plus the collector number sort column.
-2. Collection service and grid, including edit and remove.
-3. Search and add.
+The **v1 features** are built: collection grid with edit and remove, and search and add. Nothing is deployed yet.
 
 Domain terms (Card, Printing, Copy, Collection Entry…) are defined in `GLOSSARY.md`. Use them in code and UI.
 
@@ -156,7 +153,7 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
   - Debounce input (~300 ms), minimum 2 chars.
   - `/cards/autocomplete?q=` returns up to 20 English names for suggestions.
   - On pick, call `/cards/search?q=!"<name>" game:paper&unique=prints` to list every paper printing. Extras are excluded by default.
-  - The docs don't say whether printings that exist only in a non-English language are returned by default. Check with one live request before building search; if they're missing, add a `lang:any` query and keep only those with no English version.
+  - Printings that exist only in a non-English language (e.g. `war` 97★) are included by default, so there's no need for `lang:any`. The docs don't say so; checked with a live request on 2026-12-28.
   - `/cards/search` pages at 175 results (`has_more`/`next_page`) and **returns 404 when nothing matches**. Treat that as an empty result, not an error.
 - **JSON** is snake_case: use `JsonNamingPolicy.SnakeCaseLower`.
   - DTOs are records in Infrastructure, mapped to Core entities.

@@ -5,6 +5,7 @@ using Bunit.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;
 using MtgCardCollection.Core.Collections;
 using MtgCardCollection.Core.Entities;
+using MtgCardCollection.Core.Scryfall;
 using MtgCardCollection.Tests.TestSupport;
 using MtgCardCollection.Web.Auth;
 using CollectionComponent = MtgCardCollection.Web.Components.Pages.Collection;
@@ -19,6 +20,7 @@ public sealed class CollectionPageTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose; // QuickGrid loads a script for its column popups
         Services.AddSingleton<ICollectionService>(_collections);
+        Services.AddSingleton<IScryfallClient>(new FakeScryfallClient());
         this.AddAuthorization().SetAuthorized("Me").SetClaims(new Claim(AppClaimTypes.UserId, "7"));
     }
 
