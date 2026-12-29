@@ -257,19 +257,19 @@ public class CollectionServiceTests(SqlServerFixture db) : DatabaseTest(db)
 
     private static Printing NewPrinting(
         string name, string setCode = "lea", string setName = "Alpha", string number = "1", List<Finish>? finishes = null) => new()
-    {
-        ScryfallId = Guid.NewGuid(),
-        Name = name,
-        SetCode = setCode,
-        SetName = setName,
-        CollectorNumber = number,
-        Lang = "en",
-        Rarity = "common",
-        Finishes = finishes ?? [Finish.Nonfoil, Finish.Foil],
-        ScryfallUri = "https://scryfall.com/",
-        RawJson = "{}",
-        SyncedUtc = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc),
-    };
+        {
+            ScryfallId = Guid.NewGuid(),
+            Name = name,
+            SetCode = setCode,
+            SetName = setName,
+            CollectorNumber = number,
+            Lang = "en",
+            Rarity = "common",
+            Finishes = finishes ?? [Finish.Nonfoil, Finish.Foil],
+            ScryfallUri = "https://scryfall.com/",
+            RawJson = "{}",
+            SyncedUtc = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc),
+        };
 
     private static Printing Copy(Printing p)
     {

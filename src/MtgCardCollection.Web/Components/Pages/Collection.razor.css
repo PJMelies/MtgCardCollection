@@ -1,0 +1,12 @@
+.filter {
+    max-width: 22rem;
+}
+
+.copies {
+    width: 4.5rem;
+}
+
+/* QuickGrid pads short pages with blank rows, which show up as a stack of borders. */
+.table-responsive ::deep tbody tr:not(.entry) {
+    display: none;
+}

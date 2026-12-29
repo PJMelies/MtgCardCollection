@@ -71,7 +71,7 @@ A task isn't done until `dotnet build` (warnings are errors) and `dotnet test` b
 - `/` home (anonymous, static SSR): short intro. A **Log in** button when signed out, a **Collection** button when signed in.
 - `/login` (anonymous): one button per registered external provider (only Google today). Sign-in returns to `/`, or to the protected page that sent you to `/login`.
 - `/collection` collection page (authorized):
-  - A QuickGrid of my entries showing thumbnail, name, set, collector #, finish, condition, language and quantity.
+  - A QuickGrid of my entries showing thumbnail, name, set, collector #, finish, condition, language, quantity and date added.
   - 25 rows per page. Default sort is newest first by `CreatedUtc`. Name, set, condition and quantity are sortable: set uses binder order (`CollectorNumberSort`, then `CollectorNumber`), condition runs NM → DMG.
   - One filter box: part of the card name, part of the set name, or the exact set code.
   - Totals above the grid, following the filter: "1,204 copies · 873 printings".
@@ -176,6 +176,7 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
 - Business logic lives in Core services (e.g. `ICollectionService.AddAsync`). Keep `.razor` files thin: no EF or HTTP calls in components.
 - `HttpContext` is not available in interactive components. Use `AuthenticationState` instead and never `IHttpContextAccessor` in components.
 - Prerendering runs `OnInitializedAsync` twice (prerender + interactive). Don't trigger Scryfall calls there; use `PersistentComponentState` or load on interaction.
+- Give `QuickGrid` its `ItemsProvider` from a field, never a method group: each render would create a new delegate, which QuickGrid treats as a new source, so it reloads forever.
 - Disable action buttons while a save is in flight, to prevent double-adds.
 
 ## Migrations

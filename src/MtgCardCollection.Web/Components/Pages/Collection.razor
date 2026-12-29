@@ -1,7 +1,312 @@
 @page "/collection"
+@implements IDisposable
+@inject ICollectionService Collections
 
 <PageTitle>My collection</PageTitle>
 
 <h1>My collection</h1>
 
-<p>Collection grid and card search are coming next.</p>
+<div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+    <input type="search" class="form-control filter" placeholder="Filter by card, set or set code"
+           aria-label="Filter by card, set or set code" @oninput="OnFilterInputAsync" />
+    @if (_page is not null)
+    {
+        <span class="text-body-secondary">
+            @Count(_page.CopyCount, "copy", "copies") · @Count(_page.PrintingCount, "printing", "printings")
+        </span>
+    }
+</div>
+
+<div role="status">
+    @if (_message is not null)
+    {
+        <div class="alert @(_messageIsError ? "alert-warning" : "alert-success") py-2">@_message</div>
+    }
+</div>
+
+@if (_page?.EntryCount == 0)
+{
+    <p>@(string.IsNullOrWhiteSpace(_filter) ? "Your collection is empty." : "Nothing matches that filter.")</p>
+}
+
+@* The grid stays in place when empty because it does the loading. *@
+<div class="table-responsive" hidden="@(_page?.EntryCount == 0)">
+    <QuickGrid @ref="_grid" TGridItem="CollectionRow" ItemsProvider="_load" ItemKey="r => r.EntryId"
+               Pagination="_pagination" Class="table align-middle" RowClass="@(_ => "entry")">
+        <TemplateColumn>
+            @if (context.ImageSmallUri is not null)
+            {
+                <img src="@context.ImageSmallUri" alt="@context.Name" width="73" height="102" loading="lazy" />
+            }
+        </TemplateColumn>
+        <PropertyColumn Property="r => r.Name" Sortable="true" />
+        <PropertyColumn Property="r => r.SetName" Title="Set" Sortable="true" />
+        <PropertyColumn Property="r => r.CollectorNumber" Title="#" />
+        <TemplateColumn Title="Finish">
+            @if (_edit is { } edit && edit.EntryId == context.EntryId)
+            {
+                <select class="form-select form-select-sm" aria-label="Finish" @bind="edit.Finish">
+                    @foreach (var finish in context.AvailableFinishes)
+                    {
+                        <option value="@finish">@finish</option>
+                    }
+                </select>
+            }
+            else
+            {
+                @context.Finish
+            }
+        </TemplateColumn>
+        <TemplateColumn Title="Condition" SortBy="ByCondition">
+            @if (_edit is { } edit && edit.EntryId == context.EntryId)
+            {
+                <select class="form-select form-select-sm" aria-label="Condition" @bind="edit.Condition">
+                    @foreach (var condition in Enum.GetValues<Condition>())
+                    {
+                        <option value="@condition">@condition</option>
+                    }
+                </select>
+            }
+            else
+            {
+                @context.Condition
+            }
+        </TemplateColumn>
+        <TemplateColumn Title="Language">
+            @if (_edit is { } edit && edit.EntryId == context.EntryId)
+            {
+                <select class="form-select form-select-sm" aria-label="Language" @bind="edit.Language">
+                    @foreach (var language in CardLanguages.For(context.PrintingLanguage))
+                    {
+                        <option value="@language">@CardLanguages.NameOf(language)</option>
+                    }
+                </select>
+            }
+            else
+            {
+                @CardLanguages.NameOf(context.Language)
+            }
+        </TemplateColumn>
+        <TemplateColumn Title="Quantity" SortBy="ByQuantity">
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Remove one copy of @context.Name"
+                        disabled="@IsLocked" @onclick="() => TakeOneAsync(context)">−</button>
+                <span>@context.Quantity</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Add one copy of @context.Name"
+                        disabled="@IsLocked" @onclick="() => ChangeQuantityAsync(context, 1)">+</button>
+            </div>
+        </TemplateColumn>
+        <PropertyColumn Property="r => r.AddedUtc" Title="Added" Format="yyyy-MM-dd" Sortable="true"
+                        IsDefaultSortColumn="true" InitialSortDirection="SortDirection.Descending" />
+        <TemplateColumn>
+            @if (_edit is { } edit && edit.EntryId == context.EntryId)
+            {
+                <div class="d-flex align-items-center gap-2 text-nowrap">
+                    @if (context.Quantity > 1)
+                    {
+                        <label>
+                            Apply to
+                            <input type="number" class="form-control form-control-sm d-inline-block copies" min="1"
+                                   max="@context.Quantity" @bind="edit.Copies" />
+                            of @context.Quantity
+                        </label>
+                    }
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@_busy"
+                            @onclick="() => SaveEditAsync(edit)">Save</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy"
+                            @onclick="() => _edit = null">Cancel</button>
+                </div>
+            }
+            else if (_confirmingRemovalOf == context.EntryId)
+            {
+                <div class="d-flex align-items-center gap-2 text-nowrap">
+                    <span>Remove?</span>
+                    <button type="button" class="btn btn-sm btn-danger" disabled="@_busy"
+                            @onclick="() => RemoveAsync(context)">Yes</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy"
+                            @onclick="() => _confirmingRemovalOf = null">Cancel</button>
+                </div>
+            }
+            else
+            {
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Edit @context.Name"
+                            disabled="@IsLocked" @onclick="() => _edit = new EditForm(context)">Edit</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" aria-label="Remove @context.Name"
+                            disabled="@IsLocked" @onclick="() => _confirmingRemovalOf = context.EntryId">Remove</button>
+                </div>
+            }
+        </TemplateColumn>
+    </QuickGrid>
+    <Paginator State="_pagination" />
+</div>
+
+@code {
+    private static readonly TimeSpan FilterDelay = TimeSpan.FromMilliseconds(300);
+    private static readonly GridSort<CollectionRow> ByCondition = GridSort<CollectionRow>.ByAscending(r => r.Condition);
+    private static readonly GridSort<CollectionRow> ByQuantity = GridSort<CollectionRow>.ByAscending(r => r.Quantity);
+
+    private readonly PaginationState _pagination = new() { ItemsPerPage = 25 };
+    private readonly CancellationTokenSource _disposed = new();
+
+    // QuickGrid reloads whenever it's given a different delegate instance, and loading re-renders this page. Passing the
+    // method directly would create a new instance on every render and reload forever.
+    private readonly GridItemsProvider<CollectionRow> _load;
+
+    private QuickGrid<CollectionRow> _grid = default!;
+    private CollectionPage? _page;
+    private CancellationTokenSource? _filterDebounce;
+    private string? _filter;
+    private string? _message;
+    private bool _messageIsError;
+    private bool _busy;
+    private EditForm? _edit;
+    private int? _confirmingRemovalOf;
+
+    public Collection() => _load = LoadAsync;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    // While a row is being edited or removed, the other rows' buttons are off, so a refresh can't discard the form.
+    private bool IsLocked => _busy || _edit is not null || _confirmingRemovalOf is not null;
+
+    private async ValueTask<GridItemsProviderResult<CollectionRow>> LoadAsync(GridItemsProviderRequest<CollectionRow> request)
+    {
+        var sort = request.GetSortByProperties().FirstOrDefault();
+        var query = new CollectionQuery(
+            _filter,
+            sort.PropertyName switch
+            {
+                nameof(CollectionRow.Name) => CollectionSort.Name,
+                nameof(CollectionRow.SetName) => CollectionSort.Set,
+                nameof(CollectionRow.Condition) => CollectionSort.Condition,
+                nameof(CollectionRow.Quantity) => CollectionSort.Quantity,
+                _ => CollectionSort.Added,
+            },
+            Descending: sort.PropertyName is null || sort.Direction == SortDirection.Descending,
+            request.StartIndex,
+            request.Count ?? _pagination.ItemsPerPage);
+
+        var page = await Collections.GetPageAsync(await GetUserIdAsync(), query, request.CancellationToken);
+
+        // The grid only re-renders itself; the totals and the empty message are ours.
+        _page = page;
+        StateHasChanged();
+        return GridItemsProviderResult.From([.. page.Rows], page.EntryCount);
+    }
+
+    private async Task OnFilterInputAsync(ChangeEventArgs e)
+    {
+        _filterDebounce?.Cancel();
+        _filterDebounce?.Dispose();
+        _filterDebounce = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
+        try
+        {
+            await Task.Delay(FilterDelay, _filterDebounce.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        _filter = e.Value?.ToString();
+        _edit = null;
+        _confirmingRemovalOf = null;
+        _message = null;
+        await _pagination.SetCurrentPageIndexAsync(0); // also makes the grid reload
+    }
+
+    private Task TakeOneAsync(CollectionRow row)
+    {
+        if (row.Quantity > 1)
+        {
+            return ChangeQuantityAsync(row, -1);
+        }
+
+        _confirmingRemovalOf = row.EntryId;
+        return Task.CompletedTask;
+    }
+
+    private Task ChangeQuantityAsync(CollectionRow row, int delta) => SaveAsync(async userId =>
+    {
+        await Collections.ChangeQuantityAsync(userId, row.EntryId, delta, _disposed.Token);
+        return null;
+    });
+
+    private Task RemoveAsync(CollectionRow row) => SaveAsync(async userId =>
+    {
+        await Collections.RemoveAsync(userId, row.EntryId, _disposed.Token);
+        return $"Removed {row.Name}.";
+    });
+
+    private Task SaveEditAsync(EditForm edit) => SaveAsync(async userId =>
+    {
+        var details = new EntryDetails(edit.Finish, edit.Condition, edit.Language);
+        var result = await Collections.EditAsync(userId, edit.EntryId, details, edit.Copies, _disposed.Token);
+        return result.Merged
+            ? $"Merged into your {details.Condition} {details.Finish.ToString().ToLowerInvariant()} entry (now {result.Quantity})."
+            : null;
+    });
+
+    /// <summary>Runs one change at a time, then reloads the grid. <paramref name="save"/> returns a message to show, if any.</summary>
+    private async Task SaveAsync(Func<int, Task<string?>> save)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        // Stay busy until the grid has reloaded: a second click on a stale row could take away the last copy unconfirmed.
+        _busy = true;
+        try
+        {
+            try
+            {
+                _message = await save(await GetUserIdAsync());
+                _messageIsError = false;
+            }
+            catch (CollectionException ex)
+            {
+                _message = ex.Message;
+                _messageIsError = true;
+            }
+
+            _edit = null;
+            _confirmingRemovalOf = null;
+            await _grid.RefreshDataAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task<int> GetUserIdAsync() => (await AuthenticationState).User.GetUserId();
+
+    private static string Count(int count, string singular, string plural) =>
+        $"{count:N0} {(count == 1 ? singular : plural)}";
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _filterDebounce?.Dispose();
+    }
+
+    private sealed class EditForm(CollectionRow row)
+    {
+        public int EntryId { get; } = row.EntryId;
+
+        public Finish Finish { get; set; } = row.Finish;
+
+        public Condition Condition { get; set; } = row.Condition;
+
+        public string Language { get; set; } = row.Language;
+
+        public int Copies
+        {
+            get;
+            set => field = Math.Clamp(value, 1, row.Quantity);
+        } = row.Quantity;
+    }
+}
