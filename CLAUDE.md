@@ -152,7 +152,7 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
 - **Search UX:**
   - Debounce input (~300 ms), minimum 2 chars.
   - `/cards/autocomplete?q=` returns up to 20 English names for suggestions.
-  - On pick, call `/cards/search?q=!"<name>" game:paper&unique=prints` to list every paper printing. Extras are excluded by default.
+  - On pick, call `/cards/search?q=!"<name>" game:paper&unique=prints` to list every paper printing. Extras are excluded by default. Drop any `"` inside the name (`Kongming, "Sleeping Dragon"`), or nothing matches.
   - Printings that exist only in a non-English language (e.g. `war` 97★) are included by default, so there's no need for `lang:any`. The docs don't say so; checked with a live request on 2026-12-28.
   - `/cards/search` pages at 175 results (`has_more`/`next_page`) and **returns 404 when nothing matches**. Treat that as an empty result, not an error.
 - **JSON** is snake_case: use `JsonNamingPolicy.SnakeCaseLower`.

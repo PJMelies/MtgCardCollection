@@ -81,6 +81,19 @@ public sealed class ScryfallClientTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchPrints_drops_quotation_marks_inside_the_name()
+    {
+        _http.Route(
+            "/cards/search?q=%21%22Kongming%2C%20Sleeping%20Dragon%22%20game%3Apaper&unique=prints&order=released",
+            HttpStatusCode.OK,
+            Fixtures.Read("search-prints-normal.json"));
+
+        var printings = await Client.SearchPrintingsAsync("Kongming, \"Sleeping Dragon\"", CancellationToken.None);
+
+        Assert.NotEmpty(printings);
+    }
+
+    [Fact]
     public async Task SearchPrints_treats_404_as_empty()
     {
         _http.Route(PrintsMissing, HttpStatusCode.NotFound, Fixtures.Read("search-empty-404.json"));

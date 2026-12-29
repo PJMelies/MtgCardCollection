@@ -81,7 +81,11 @@ internal sealed class ScryfallClient(
     {
         var fetchedUtc = time.GetUtcNow().UtcDateTime;
         var cards = new List<CachedCard>();
-        var q = Uri.EscapeDataString($"!\"{exactName}\" game:paper");
+
+        // Quotation marks inside a name (Kongming, "Sleeping Dragon") would end the quoted phrase early and match
+        // nothing. Scryfall finds the card without them.
+        var phrase = exactName.Replace("\"", "");
+        var q = Uri.EscapeDataString($"!\"{phrase}\" game:paper");
         string? url = $"cards/search?q={q}&unique=prints&order=released";
 
         for (var page = 0; url is not null && page < MaxSearchPages; page++)
