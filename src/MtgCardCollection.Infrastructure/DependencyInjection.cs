@@ -4,8 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MtgCardCollection.Core.Accounts;
+using MtgCardCollection.Core.Collections;
 using MtgCardCollection.Core.Scryfall;
 using MtgCardCollection.Infrastructure.Accounts;
+using MtgCardCollection.Infrastructure.Collections;
 using MtgCardCollection.Infrastructure.Persistence;
 using MtgCardCollection.Infrastructure.Scryfall;
 
@@ -25,6 +27,7 @@ public static class DependencyInjection
         services.AddDbContextFactory<AppDbContext>(o => o.UseSqlServer(connectionString));
 
         services.AddSingleton<IUserAccountService, UserAccountService>();
+        services.AddSingleton<ICollectionService, CollectionService>();
 
         services.AddOptions<ScryfallOptions>()
             .Configure(configureScryfall)
