@@ -3,7 +3,12 @@
 Personal Magic: The Gathering collection organizer. Sign in with Google → see my collection → search Scryfall → add specific printings to my collection.
 
 ## Status
-Scaffolded (branch `feature/scaffolding`): solution, auth, DbContext + `InitialCreate` migration, Scryfall client. Next: the **v1 features**.
+Scaffolding is done: solution, auth, DbContext, Scryfall client. The **v1 features** come in three branches:
+1. `feature/rename-card-to-printing`: `Card` → `Printing`, plus the collector number sort column.
+2. Collection service and grid, including edit and remove.
+3. Search and add.
+
+Domain terms (Card, Printing, Copy, Collection Entry…) are defined in `GLOSSARY.md`. Use them in code and UI.
 
 ## Working with me
 - I'm a senior .NET / SQL Server developer. Be concise and skip the basics. Do explain Blazor-specific choices briefly when they aren't obvious.
@@ -23,6 +28,7 @@ Scaffolded (branch `feature/scaffolding`): solution, auth, DbContext + `InitialC
 ## Layout
 ```
 MtgCardCollection.slnx               # .NET 10 `dotnet new sln` creates .slnx
+GLOSSARY.md                          # domain terms
 global.json
 Directory.Build.props                # net10.0, Nullable, ImplicitUsings, TreatWarningsAsErrors
 Directory.Packages.props             # central package management, all versions live here
@@ -66,11 +72,17 @@ A task isn't done until `dotnet build` (warnings are errors) and `dotnet test` b
 - `/login` (anonymous): one button per registered external provider (only Google today). Sign-in returns to `/`, or to the protected page that sent you to `/login`.
 - `/collection` collection page (authorized):
   - A QuickGrid of my entries showing thumbnail, name, set, collector #, finish, condition, language and quantity.
-  - Filter by name/set, sort, page.
-  - +/- quantity and remove buttons.
-- Search panel on the collection page:
-  - Typing shows name autocomplete. Picking a name lists all of its printings (set, collector #, image).
-  - Then I choose finish (only the card's available finishes), condition (default NM), language (default `en`) and quantity (default 1), and click **Add**.
+  - 25 rows per page. Default sort is newest first by `CreatedUtc`. Name, set, condition and quantity are sortable: set uses binder order (`CollectorNumberSort`, then `CollectorNumber`), condition runs NM → DMG.
+  - One filter box: part of the card name, part of the set name, or the exact set code.
+  - Totals above the grid, following the filter: "1,204 copies · 873 printings".
+  - +/- applies immediately. Remove, and − at quantity 1, ask for confirmation inline in the row (no modal).
+  - Edit finish (only the printing's finishes), condition and language, for all or some of an entry's copies ("Apply to [4] of 4", default all). Changing some splits the entry. A match with an existing entry merges automatically with a message, and the existing entry keeps its `CreatedUtc`. The printing can't be changed: remove and re-add.
+- Search panel above the grid, always visible:
+  - Typing shows name autocomplete. Picking a name lists its printings (set, collector #, image), newest first, with a set filter.
+  - Paper printings only. No tokens, emblems or other extras in v1.
+  - Then I choose finish (only the printing's available finishes), condition (default NM), language (default: the printing's own) and quantity (default 1), and click **Add**.
+  - Languages offered: en, es, fr, de, it, pt, ja, ko, ru, zhs, zht, plus the printing's own if it's another one.
+  - After adding: show "Added 1× … (now 3)", clear and refocus the search, keep the condition, reset the rest.
 - Sign out.
 
 ## Configuration & secrets
@@ -101,12 +113,13 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
 
 - **AppUser**: Id (int identity), Email, DisplayName, CreatedUtc, LastLoginUtc.
 - **UserLogin**: Id, UserId → AppUser, Provider, ProviderKey. Unique (Provider, ProviderKey). This supports more providers later.
-- **Card**: local cache of one Scryfall *printing*.
+- **Printing**: local cache of one Scryfall *printing*.
   - Columns:
     - ScryfallId (uniqueidentifier, PK, Scryfall `id`)
     - OracleId (uniqueidentifier, nullable: reversible cards carry it on their faces only)
     - Name, SetCode, SetName
     - CollectorNumber (**nvarchar, not int**: "123a", "★" exist)
+    - CollectorNumberSort (int, nullable, persisted computed column: the last run of digits in CollectorNumber)
     - Lang, Rarity, TypeLine, ManaCost
     - Finishes (from Scryfall `finishes`)
     - ImageSmallUri, ImageNormalUri (front face for multi-faced cards)
@@ -116,14 +129,14 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
   - Index on OracleId, and on (SetCode, CollectorNumber).
 - **CollectionEntry**:
   - Columns:
-    - Id, UserId → AppUser, ScryfallId → Card
+    - Id, UserId → AppUser, ScryfallId → Printing
     - Finish (Nonfoil | Foil | Etched)
     - Condition (NM | LP | MP | HP | DMG)
     - Language (Scryfall `lang` codes: `en`, `ja`, `de`…; default `en`)
     - Quantity (int, CHECK > 0)
     - CreatedUtc, UpdatedUtc
   - **Unique (UserId, ScryfallId, Finish, Condition, Language)**. Adding an existing combination increments Quantity, and dropping to 0 deletes the row.
-  - Finish must be one of the card's `Finishes`, validated in the service.
+  - Finish must be one of the printing's `Finishes`, validated in the service.
   - Language lives on the entry, separate from the printing, because Scryfall's coverage of foreign-language printings is incomplete. Reference the printing that exists (usually English) and record the language I own.
 - Every collection read or write is scoped to the current user's id **from the auth cookie**, never from component parameters or the query string.
 
@@ -137,12 +150,13 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
   - `/cards/search`, `/cards/named`, `/cards/random` and `/cards/collection` are limited to 2/s (≥500 ms), which `ScryfallRateLimiter` enforces too. A 429 locks us out for 30 s, so the limiter pauses all requests for that long (or `Retry-After`). Re-check https://scryfall.com/docs/api/rate-limits before adding anything batch-like.
   - Image hosts (`*.scryfall.io`) aren't rate-limited, so `<img>` straight to Scryfall image URIs is fine.
 - **Caching:** keep card data ≥24h.
-  - Don't refetch a printing whose `SyncedUtc` is less than 24h old. A weekly refresh is plenty for gameplay data.
+  - Don't refetch a printing whose `SyncedUtc` is less than 24h old. In v1 a stored printing is refreshed only when it's added again; there is no background job.
   - Cache autocomplete and search responses in `IMemoryCache` (short TTL).
 - **Search UX:**
   - Debounce input (~300 ms), minimum 2 chars.
   - `/cards/autocomplete?q=` returns up to 20 English names for suggestions.
-  - On pick, call `/cards/search?q=!"<name>"&unique=prints` to list every printing.
+  - On pick, call `/cards/search?q=!"<name>" game:paper&unique=prints` to list every paper printing. Extras are excluded by default.
+  - The docs don't say whether printings that exist only in a non-English language are returned by default. Check with one live request before building search; if they're missing, add a `lang:any` query and keep only those with no English version.
   - `/cards/search` pages at 175 results (`has_more`/`next_page`) and **returns 404 when nothing matches**. Treat that as an empty result, not an error.
 - **JSON** is snake_case: use `JsonNamingPolicy.SnakeCaseLower`.
   - DTOs are records in Infrastructure, mapped to Core entities.
@@ -166,6 +180,7 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
 
 ## Migrations
 - Never edit a migration that's been committed or applied. Add a new one, named by intent (`AddCollectionEntryLanguage`, not `Update2`).
+- EF scaffolds an entity/table rename as drop + create. Rewrite it by hand as renames.
 - Review each generated migration for data loss (dropped or renamed columns) and point it out to me before applying.
 - Run `dotnet ef database update` **only against the local dev DB**. Azure gets reviewed idempotent scripts. Never use `EnsureCreated()`.
 
@@ -188,7 +203,7 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
 - Never commit secrets, user-secrets or `*.local.json` files.
 
 ## Not yet — leave room, don't build until asked
-- **Prices:** Scryfall `prices` (usd, usd_foil, usd_etched, eur, eur_foil, tix) update once a day. Refresh at most daily and value each entry by its finish. `Card.RawJson` already holds them.
+- **Prices:** Scryfall `prices` (usd, usd_foil, usd_etched, eur, eur_foil, tix) update once a day. Refresh at most daily and value each entry by its finish. `Printing.RawJson` already holds them.
 - **Decks:** Deck + DeckCard, with slots referencing a card by OracleId (any printing) and an optional preferred printing. Plus a view of which owned copies are in which deck.
 - **Wishlist / trade binder:** wishlist by OracleId or a specific printing. Tradeable extras would be a quantity on CollectionEntry or a separate list; decide when we get there.
 - **CSV import/export:** match on Scryfall id, or set + collector number. For bulk imports, use `/cards/collection` (≤75 identifiers per request) or Scryfall bulk data, not one call per card.
