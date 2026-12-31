@@ -3,7 +3,7 @@
 Personal Magic: The Gathering collection organizer. Sign in with Google → see my collection → search Scryfall → add specific printings to my collection.
 
 ## Status
-The **v1 features** are built: collection grid with edit and remove, and search and add. Nothing is deployed yet.
+The **v1 features** are built (collection grid with edit and remove, search and add), and so are **Decks**. Nothing is deployed yet.
 
 Domain terms (Card, Printing, Copy, Collection Entry…) are defined in `GLOSSARY.md`. Use them in code and UI.
 
@@ -82,6 +82,13 @@ A task isn't done until `dotnet build` (warnings are errors) and `dotnet test` b
   - After adding: show "Added 1× … (now 3)", clear and refocus the search, keep the condition, reset the rest.
 - Sign out.
 
+## Decks
+- `/decks` (authorized): upload an MTGO `.txt` file with a format (Vintage, Legacy, Premodern) and a name (unique per user). Decks are listed by format.
+- A deck that fails any check isn't saved, and every problem is listed: unreadable lines, unknown cards, main deck under 60, sideboard over 15, more than 4 of a card (basic lands and cards whose text allows more are exempt), banned or out-of-format cards, Vintage restricted over 1. Cards don't need to be in the collection.
+- Sideboard delimiters: a `SIDEBOARD` or `SB` line (any case, colon optional) or a blank line. `SB: 4 Name` also works.
+- `/decks/{id}`: text list (Creatures, Spells, Lands, Sideboard), rename, delete (inline confirm), and **Check legality**, which refreshes card data older than 24h and saves the result. Cards and format can't be edited.
+- Rules and parsing are in `Core/Decks`; card legality comes from Scryfall.
+
 ## Configuration & secrets
 - Never commit secrets. In dev, use `dotnet user-secrets` on the Web project; in Azure, use App Service settings or Key Vault.
 - Keys:
@@ -135,7 +142,10 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
   - **Unique (UserId, ScryfallId, Finish, Condition, Language)**. Adding an existing combination increments Quantity, and dropping to 0 deletes the row.
   - Finish must be one of the printing's `Finishes`, validated in the service.
   - Language lives on the entry, separate from the printing, because Scryfall's coverage of foreign-language printings is incomplete. Reference the printing that exists (usually English) and record the language I own.
-- Every collection read or write is scoped to the current user's id **from the auth cookie**, never from component parameters or the query string.
+- **Card**: local cache of one card, keyed by Scryfall `oracle_id`: name, front-face name (the lookup key), type line, mana cost, oracle text, Vintage/Legacy/Premodern legality, SyncedUtc.
+- **Deck**: Id, UserId → AppUser, Name (unique per user), Format, CreatedUtc, UpdatedUtc, LegalityCheckedUtc, LegalityProblems (null = legal).
+- **DeckCard**: DeckId, OracleId → Card, Section (Main | Sideboard), Quantity, PreferredScryfallId → Printing (nullable, not used yet).
+- Every collection or deck read or write is scoped to the current user's id **from the auth cookie**, never from component parameters or the query string.
 
 ## Scryfall rules (from scryfall.com/docs/api)
 - Base URL `https://api.scryfall.com`, HTTPS only.
@@ -146,6 +156,7 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
   - It enforces ≥100 ms between requests app-wide (a singleton limiter) and backs off on HTTP 429. Overloading the API can get our IP banned.
   - `/cards/search`, `/cards/named`, `/cards/random` and `/cards/collection` are limited to 2/s (≥500 ms), which `ScryfallRateLimiter` enforces too. A 429 locks us out for 30 s, so the limiter pauses all requests for that long (or `Retry-After`). Re-check https://scryfall.com/docs/api/rate-limits before adding anything batch-like.
   - Image hosts (`*.scryfall.io`) aren't rate-limited, so `<img>` straight to Scryfall image URIs is fine.
+- `POST /cards/collection` takes ≤75 identifiers. A `name` identifier matches only the **front face** (`Fire`, not `Fire // Ice`), ignoring accents; checked with a live request on 2026-12-30. Results keep request order, with misses listed in `not_found`.
 - **Caching:** keep card data ≥24h.
   - Don't refetch a printing whose `SyncedUtc` is less than 24h old. In v1 a stored printing is refreshed only when it's added again; there is no background job.
   - Cache autocomplete and search responses in `IMemoryCache` (short TTL).
@@ -202,7 +213,7 @@ EF configuration goes in `IEntityTypeConfiguration<T>` classes in Infrastructure
 
 ## Not yet — leave room, don't build until asked
 - **Prices:** Scryfall `prices` (usd, usd_foil, usd_etched, eur, eur_foil, tix) update once a day. Refresh at most daily and value each entry by its finish. `Printing.RawJson` already holds them.
-- **Decks:** Deck + DeckCard, with slots referencing a card by OracleId (any printing) and an optional preferred printing. Plus a view of which owned copies are in which deck.
+- **Deck extras:** choosing a preferred printing, card images, and which owned copies are in which deck.
 - **Wishlist / trade binder:** wishlist by OracleId or a specific printing. Tradeable extras would be a quantity on CollectionEntry or a separate list; decide when we get there.
 - **CSV import/export:** match on Scryfall id, or set + collector number. For bulk imports, use `/cards/collection` (≤75 identifiers per request) or Scryfall bulk data, not one call per card.
 - **Azure deployment:** App Service + Azure SQL with Managed Identity (no SQL passwords), the Google secret in App Service settings or Key Vault, and the prod redirect URI added in Google's console. No IaC or CI until asked.
