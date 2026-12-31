@@ -5,9 +5,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MtgCardCollection.Core.Accounts;
 using MtgCardCollection.Core.Collections;
+using MtgCardCollection.Core.Decks;
 using MtgCardCollection.Core.Scryfall;
 using MtgCardCollection.Infrastructure.Accounts;
 using MtgCardCollection.Infrastructure.Collections;
+using MtgCardCollection.Infrastructure.Decks;
 using MtgCardCollection.Infrastructure.Persistence;
 using MtgCardCollection.Infrastructure.Scryfall;
 
@@ -28,6 +30,7 @@ public static class DependencyInjection
 
         services.AddSingleton<IUserAccountService, UserAccountService>();
         services.AddSingleton<ICollectionService, CollectionService>();
+        services.AddSingleton<IDeckService, DeckService>();
 
         services.AddOptions<ScryfallOptions>()
             .Configure(configureScryfall)

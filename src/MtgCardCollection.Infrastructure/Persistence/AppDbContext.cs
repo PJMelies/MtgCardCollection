@@ -13,6 +13,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<CollectionEntry> CollectionEntries => Set<CollectionEntry>();
 
+    public DbSet<Card> Cards => Set<Card>();
+
+    public DbSet<Deck> Decks => Set<Deck>();
+
+    public DbSet<DeckCard> DeckCards => Set<DeckCard>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 

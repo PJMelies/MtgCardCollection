@@ -12,4 +12,11 @@ public interface IScryfallClient
 
     /// <summary>One printing by Scryfall id, or null if it doesn't exist.</summary>
     Task<Printing?> GetPrintingAsync(Guid scryfallId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Looks cards up by the name of their first face, ignoring case. The result is keyed by the names asked for;
+    /// names that match no card are absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Card>> GetCardsByNameAsync(
+        IReadOnlyCollection<string> names, CancellationToken cancellationToken);
 }

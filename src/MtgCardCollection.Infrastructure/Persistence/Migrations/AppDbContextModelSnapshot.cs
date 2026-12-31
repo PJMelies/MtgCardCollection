@@ -51,6 +51,57 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
                     b.ToTable("AppUsers", (string)null);
                 });
 
+            modelBuilder.Entity("MtgCardCollection.Core.Entities.Card", b =>
+                {
+                    b.Property<Guid>("OracleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FrontName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("LegacyLegality")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("ManaCost")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("OracleText")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PremodernLegality")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTime>("SyncedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("TypeLine")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("VintageLegality")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.HasKey("OracleId");
+
+                    b.HasIndex("FrontName");
+
+                    b.ToTable("Cards", (string)null);
+                });
+
             modelBuilder.Entity("MtgCardCollection.Core.Entities.CollectionEntry", b =>
                 {
                     b.Property<int>("Id")
@@ -101,6 +152,87 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
                     b.ToTable("CollectionEntries", null, t =>
                         {
                             t.HasCheckConstraint("CK_CollectionEntries_Quantity_Positive", "[Quantity] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("MtgCardCollection.Core.Entities.Deck", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Format")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("LegalityCheckedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LegalityProblems")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Decks", (string)null);
+                });
+
+            modelBuilder.Entity("MtgCardCollection.Core.Entities.DeckCard", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("DeckId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("OracleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PreferredScryfallId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Section")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OracleId");
+
+                    b.HasIndex("PreferredScryfallId");
+
+                    b.HasIndex("DeckId", "OracleId", "Section", "PreferredScryfallId")
+                        .IsUnique();
+
+                    b.ToTable("DeckCards", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DeckCards_Quantity_Positive", "[Quantity] > 0");
                         });
                 });
 
@@ -239,6 +371,41 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("MtgCardCollection.Core.Entities.Deck", b =>
+                {
+                    b.HasOne("MtgCardCollection.Core.Entities.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MtgCardCollection.Core.Entities.DeckCard", b =>
+                {
+                    b.HasOne("MtgCardCollection.Core.Entities.Deck", null)
+                        .WithMany("Cards")
+                        .HasForeignKey("DeckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MtgCardCollection.Core.Entities.Card", "Card")
+                        .WithMany()
+                        .HasForeignKey("OracleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MtgCardCollection.Core.Entities.Printing", "PreferredPrinting")
+                        .WithMany()
+                        .HasForeignKey("PreferredScryfallId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Card");
+
+                    b.Navigation("PreferredPrinting");
+                });
+
             modelBuilder.Entity("MtgCardCollection.Core.Entities.UserLogin", b =>
                 {
                     b.HasOne("MtgCardCollection.Core.Entities.AppUser", "User")
@@ -253,6 +420,11 @@ namespace MtgCardCollection.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("MtgCardCollection.Core.Entities.AppUser", b =>
                 {
                     b.Navigation("Logins");
+                });
+
+            modelBuilder.Entity("MtgCardCollection.Core.Entities.Deck", b =>
+                {
+                    b.Navigation("Cards");
                 });
 #pragma warning restore 612, 618
         }

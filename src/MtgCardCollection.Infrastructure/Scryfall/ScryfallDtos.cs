@@ -13,6 +13,12 @@ internal sealed record ScryfallListDto(
     int? TotalCards,
     List<string>? Warnings);
 
+internal sealed record ScryfallCollectionDto(List<ScryfallCardDto> Data, List<ScryfallIdentifierDto>? NotFound);
+
+internal sealed record ScryfallCollectionRequestDto(IReadOnlyList<ScryfallIdentifierDto> Identifiers);
+
+internal sealed record ScryfallIdentifierDto(string Name);
+
 internal sealed record ScryfallCatalogDto(int TotalValues, List<string> Data);
 
 internal sealed record ScryfallErrorDto(int Status, string Code, string Details, string? Type, List<string>? Warnings);
@@ -32,14 +38,17 @@ internal sealed record ScryfallCardDto(
     List<string>? Finishes,
     ScryfallImageUrisDto? ImageUris,
     List<ScryfallCardFaceDto>? CardFaces,
-    string ScryfallUri);
+    string ScryfallUri,
+    string? OracleText = null,
+    Dictionary<string, string>? Legalities = null);
 
 internal sealed record ScryfallCardFaceDto(
     string Name,
     string? ManaCost,
     string? TypeLine,
     Guid? OracleId,
-    ScryfallImageUrisDto? ImageUris);
+    ScryfallImageUrisDto? ImageUris,
+    string? OracleText = null);
 
 internal sealed record ScryfallImageUrisDto(string? Small, string? Normal, string? Large, string? Png, string? ArtCrop, string? BorderCrop);
 

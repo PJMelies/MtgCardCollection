@@ -31,6 +31,10 @@ internal sealed class FakeScryfallClient : IScryfallClient
     public Task<Printing?> GetPrintingAsync(Guid scryfallId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task<IReadOnlyDictionary<string, Card>> GetCardsByNameAsync(
+        IReadOnlyCollection<string> names, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     private async Task RecordAsync(string call, string query)
     {
         Calls.Add(call);

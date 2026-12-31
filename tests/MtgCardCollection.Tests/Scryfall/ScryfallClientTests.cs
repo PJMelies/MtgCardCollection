@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using MtgCardCollection.Core.Entities;
 using MtgCardCollection.Core.Scryfall;
 using MtgCardCollection.Infrastructure;
 using MtgCardCollection.Tests.TestSupport;
@@ -114,5 +115,40 @@ public sealed class ScryfallClientTests : IDisposable
 
         Assert.Equal(400, ex.StatusCode);
         Assert.Equal("All of your terms were ignored.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Looks_cards_up_by_front_face_and_keys_them_by_the_names_asked_for()
+    {
+        _http.Route("/cards/collection", HttpStatusCode.OK, Fixtures.Read("collection-named.json"));
+
+        var cards = await Client.GetCardsByNameAsync(
+            ["Fire/Ice", "Delver of Secrets", "Not A Real Card Xyz", "Seven Dwarves", "Relentless Rats", "Nazgul", "Lim-Dul's Vault"],
+            CancellationToken.None);
+
+        var request = Assert.Single(_http.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(6, cards.Count);
+        Assert.False(cards.ContainsKey("Not A Real Card Xyz"));
+        Assert.Equal("Fire // Ice", cards["Fire/Ice"].Name);
+        Assert.Equal("Lim-D\u00fbl's Vault", cards["Lim-Dul's Vault"].Name);
+
+        var delver = cards["Delver of Secrets"];
+        Assert.Equal("Delver of Secrets", delver.FrontName);
+        Assert.StartsWith("Creature", delver.TypeLine);
+        Assert.False(string.IsNullOrEmpty(delver.OracleText));
+        Assert.Equal(Legality.Legal, delver.LegacyLegality);
+    }
+
+    [Fact]
+    public async Task Card_lookups_go_in_batches_of_75()
+    {
+        var names = Enumerable.Range(1, 80).Select(i => $"Card {i}").ToList();
+        var notFound = string.Join(',', names.Select(n => $$"""{"name":"{{n}}"}"""));
+        _http.Route("/cards/collection", HttpStatusCode.OK, $$"""{"object":"list","not_found":[{{notFound}}],"data":[]}""");
+
+        Assert.Empty(await Client.GetCardsByNameAsync(names, CancellationToken.None));
+
+        Assert.Equal(2, _http.Requests.Count);
     }
 }

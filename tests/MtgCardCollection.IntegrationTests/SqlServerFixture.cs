@@ -43,6 +43,8 @@ public sealed class SqlServerFixture : IAsyncLifetime, IDbContextFactory<AppDbCo
         await using var db = CreateDbContext();
         await db.Database.ExecuteSqlRawAsync(
             """
+            DELETE FROM Decks;
+            DELETE FROM Cards;
             DELETE FROM CollectionEntries;
             DELETE FROM UserLogins;
             DELETE FROM AppUsers;

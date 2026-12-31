@@ -1,8 +1,10 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MtgCardCollection.Core.Decks;
 using MtgCardCollection.Core.Entities;
 using MtgCardCollection.Core.Scryfall;
 
@@ -23,6 +25,9 @@ internal sealed class ScryfallClient(
 
     // unique=prints returns 175 cards per page; even the most reprinted cards fit in a handful of pages.
     private const int MaxSearchPages = 10;
+
+    // The most identifiers /cards/collection accepts in one request.
+    private const int CollectionBatchSize = 75;
 
     public async Task<IReadOnlyList<string>> AutocompleteAsync(string query, CancellationToken cancellationToken)
     {
@@ -77,6 +82,40 @@ internal sealed class ScryfallClient(
         return ScryfallPrintingMapper.ToPrinting(dto, raw, time.GetUtcNow().UtcDateTime);
     }
 
+    public async Task<IReadOnlyDictionary<string, Card>> GetCardsByNameAsync(
+        IReadOnlyCollection<string> names, CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<string, Card>(StringComparer.OrdinalIgnoreCase);
+        foreach (var batch in names.Distinct(StringComparer.OrdinalIgnoreCase).Chunk(CollectionBatchSize))
+        {
+            // Only a first face's name matches; "Fire // Ice" doesn't.
+            var request = new ScryfallCollectionRequestDto(
+                [.. batch.Select(n => new ScryfallIdentifierDto(CardNames.FrontFace(n)))]);
+            using var response = await SendAsync(
+                () => http.PostAsJsonAsync("cards/collection", request, ScryfallJson.Options, cancellationToken),
+                cancellationToken);
+            await EnsureSuccessAsync(response, cancellationToken);
+            var result = Deserialize<ScryfallCollectionDto>(await response.Content.ReadAsStringAsync(cancellationToken));
+
+            // Cards come back in the order asked for, with the misses listed separately. A card's name can differ
+            // from the one asked for (accents, second face), so match them up by position.
+            var missing = (result.NotFound ?? []).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var matched = batch.Where(n => !missing.Contains(CardNames.FrontFace(n))).ToList();
+            if (matched.Count != result.Data.Count)
+            {
+                throw new ScryfallException("Scryfall returned an unexpected response.");
+            }
+
+            var fetchedUtc = time.GetUtcNow().UtcDateTime;
+            foreach (var (name, dto) in matched.Zip(result.Data))
+            {
+                found[name] = ScryfallCardMapper.ToCard(dto, fetchedUtc);
+            }
+        }
+
+        return found;
+    }
+
     private async Task<CachedCards> FetchPrintingsAsync(string exactName, CancellationToken cancellationToken)
     {
         var fetchedUtc = time.GetUtcNow().UtcDateTime;
@@ -127,11 +166,15 @@ internal sealed class ScryfallClient(
         return Deserialize<T>(raw);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string url, CancellationToken cancellationToken)
+    private Task<HttpResponseMessage> SendAsync(string url, CancellationToken cancellationToken) =>
+        SendAsync(() => http.GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken), cancellationToken);
+
+    private static async Task<HttpResponseMessage> SendAsync(
+        Func<Task<HttpResponseMessage>> send, CancellationToken cancellationToken)
     {
         try
         {
-            return await http.GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken);
+            return await send();
         }
         catch (HttpRequestException ex)
         {
