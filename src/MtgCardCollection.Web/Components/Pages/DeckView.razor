@@ -1,0 +1,180 @@
+@page "/decks/{Id:int}"
+@using MtgCardCollection.Core.Decks
+@using MtgCardCollection.Core.Scryfall
+@implements IDisposable
+@inject IDeckService DeckService
+@inject NavigationManager Navigation
+
+<PageTitle>@(_deck?.Summary.Name ?? "Deck")</PageTitle>
+
+<p><a href="decks">← All decks</a></p>
+
+@if (_loaded && _deck is null)
+{
+    <p>That deck doesn't exist.</p>
+}
+else if (_deck is not null)
+{
+    var summary = _deck.Summary;
+    <h1>@summary.Name</h1>
+    <p class="text-body-secondary">@summary.Format · @summary.MainCount main deck · @summary.SideboardCount sideboard</p>
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        @if (_newName is not null)
+        {
+            <input class="form-control name" aria-label="New deck name" maxlength="@IDeckService.MaxNameLength" @bind="_newName" />
+            <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="RenameAsync">Save</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="() => _newName = null">Cancel</button>
+        }
+        else if (_confirmingDelete)
+        {
+            <span>Delete this deck?</span>
+            <button type="button" class="btn btn-sm btn-danger" disabled="@_busy" @onclick="DeleteAsync">Yes</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="() => _confirmingDelete = false">Cancel</button>
+        }
+        else
+        {
+            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="CheckAsync">Check legality</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="() => _newName = summary.Name">Rename</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="() => _confirmingDelete = true">Delete</button>
+        }
+    </div>
+
+    <div role="status">
+        @if (_error is not null)
+        {
+            <div class="alert alert-warning py-2">@_error</div>
+        }
+        <div class="alert @(summary.IsLegal ? "alert-success" : "alert-warning") py-2 legality">
+            <div>@(summary.IsLegal ? "Legal" : "Not legal") in @summary.Format (checked @summary.LegalityCheckedUtc.ToString("yyyy-MM-dd"))</div>
+            @if (_deck.Problems.Count > 0)
+            {
+                <ul class="mb-0">
+                    @foreach (var problem in _deck.Problems)
+                    {
+                        <li>@problem</li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+
+    @foreach (var (title, cards) in Groups(_deck.Cards))
+    {
+        <h2 class="h5 mt-4">@title (@cards.Sum(c => c.Quantity))</h2>
+        <table class="table table-sm cards">
+            <tbody>
+                @foreach (var card in cards)
+                {
+                    <tr>
+                        <td class="quantity">@card.Quantity</td>
+                        <td>@card.Name</td>
+                        <td class="text-end text-body-secondary">@card.ManaCost</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private readonly CancellationTokenSource _disposed = new();
+
+    private DeckDetail? _deck;
+    private bool _loaded;
+    private bool _busy;
+    private bool _confirmingDelete;
+    private string? _newName;
+    private string? _error;
+
+    [Parameter]
+    public int Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _deck = await DeckService.GetAsync(await GetUserIdAsync(), Id, _disposed.Token);
+        _loaded = true;
+    }
+
+    /// <summary>The main deck by card type, then the sideboard. Empty groups are left out.</summary>
+    private static IEnumerable<(string Title, List<DeckCardRow> Cards)> Groups(IReadOnlyList<DeckCardRow> cards)
+    {
+        var main = cards.Where(c => c.Section == DeckSection.Main).ToLookup(GroupOf);
+        string[] order = ["Creatures", "Spells", "Lands"];
+        foreach (var title in order)
+        {
+            if (main[title].Any())
+            {
+                yield return (title, [.. main[title]]);
+            }
+        }
+
+        var sideboard = cards.Where(c => c.Section == DeckSection.Sideboard).ToList();
+        if (sideboard.Count > 0)
+        {
+            yield return ("Sideboard", sideboard);
+        }
+    }
+
+    private static string GroupOf(DeckCardRow card)
+    {
+        // The front face decides: a spell with a land on the back is a spell.
+        var type = card.TypeLine?.Split(" // ")[0] ?? "";
+        return type.Contains("Land") ? "Lands" : type.Contains("Creature") ? "Creatures" : "Spells";
+    }
+
+    private Task CheckAsync() => ChangeAsync(async userId =>
+    {
+        await DeckService.CheckLegalityAsync(userId, Id, _disposed.Token);
+        await LoadAsync();
+    });
+
+    private Task RenameAsync() => ChangeAsync(async userId =>
+    {
+        await DeckService.RenameAsync(userId, Id, _newName ?? "", _disposed.Token);
+        _newName = null;
+        await LoadAsync();
+    });
+
+    private Task DeleteAsync() => ChangeAsync(async userId =>
+    {
+        await DeckService.DeleteAsync(userId, Id, _disposed.Token);
+        Navigation.NavigateTo("decks");
+    });
+
+    private async Task ChangeAsync(Func<int, Task> change)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await change(await GetUserIdAsync());
+        }
+        catch (DeckException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (ScryfallException ex)
+        {
+            _error = $"Card data couldn't be fetched: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task<int> GetUserIdAsync() => (await AuthenticationState).User.GetUserId();
+
+    public void Dispose() => _disposed.Cancel();
+}

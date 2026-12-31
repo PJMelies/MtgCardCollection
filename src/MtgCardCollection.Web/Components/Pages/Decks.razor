@@ -1,0 +1,167 @@
+@page "/decks"
+@using MtgCardCollection.Core.Decks
+@using MtgCardCollection.Core.Scryfall
+@implements IDisposable
+@inject IDeckService DeckService
+
+<PageTitle>My decks</PageTitle>
+
+<h1>My decks</h1>
+
+<form @onsubmit="UploadAsync" class="row g-2 align-items-end mb-3">
+    <div class="col-md-4">
+        <label class="form-label" for="deck-file">Deck file (MTGO .txt)</label>
+        @* The key gives a fresh, empty input after each successful upload. *@
+        <InputFile @key="_uploads" id="deck-file" class="form-control" accept=".txt" OnChange="e => _file = e.File" />
+    </div>
+    <div class="col-md-2">
+        <label class="form-label" for="deck-format">Format</label>
+        <select id="deck-format" class="form-select" @bind="_format">
+            <option value="">Choose…</option>
+            @foreach (var format in Enum.GetValues<DeckFormat>())
+            {
+                <option value="@format">@format</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-4">
+        <label class="form-label" for="deck-name">Deck name</label>
+        <input id="deck-name" class="form-control" maxlength="@IDeckService.MaxNameLength" autocomplete="off" @bind="_name" />
+    </div>
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-primary w-100" disabled="@_busy">@(_busy ? "Checking…" : "Upload")</button>
+    </div>
+</form>
+
+<div role="status">
+    @if (_message is not null)
+    {
+        <div class="alert alert-success py-2">@_message</div>
+    }
+    @if (_problems.Count > 0)
+    {
+        <div class="alert alert-warning py-2">
+            <div>The deck wasn't saved.</div>
+            <ul class="mb-0">
+                @foreach (var problem in _problems)
+                {
+                    <li>@problem</li>
+                }
+            </ul>
+        </div>
+    }
+</div>
+
+@if (_decks is { Count: 0 })
+{
+    <p>You have no decks yet. Upload one above.</p>
+}
+else if (_decks is not null)
+{
+    @foreach (var group in _decks.GroupBy(d => d.Format).OrderBy(g => g.Key))
+    {
+        <h2 class="h4 mt-4">@group.Key</h2>
+        <ul class="list-group">
+            @foreach (var deck in group)
+            {
+                <li class="list-group-item d-flex flex-wrap align-items-center gap-3" @key="deck.Id">
+                    <a href="decks/@deck.Id">@deck.Name</a>
+                    <span class="text-body-secondary">@deck.MainCount + @deck.SideboardCount cards</span>
+                    @if (!deck.IsLegal)
+                    {
+                        <span class="badge text-bg-warning">Not legal (checked @deck.LegalityCheckedUtc.ToString("yyyy-MM-dd"))</span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private const int MaxFileBytes = 64 * 1024;
+
+    private readonly CancellationTokenSource _disposed = new();
+
+    private IReadOnlyList<DeckSummary>? _decks;
+    private IReadOnlyList<string> _problems = [];
+    private IBrowserFile? _file;
+    private string _format = "";
+    private string _name = "";
+    private string? _message;
+    private int _uploads;
+    private bool _busy;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync() => _decks = await DeckService.ListAsync(await GetUserIdAsync(), _disposed.Token);
+
+    private async Task UploadAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _message = null;
+        _problems = [];
+        if (_file is null)
+        {
+            _problems = ["Choose a deck file."];
+            return;
+        }
+
+        if (!_file.Name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || _file.Size > MaxFileBytes)
+        {
+            _problems = [$"Choose a .txt file no larger than {MaxFileBytes / 1024} KB."];
+            return;
+        }
+
+        if (!Enum.TryParse<DeckFormat>(_format, out var format))
+        {
+            _problems = ["Choose a format."];
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            using var reader = new StreamReader(_file.OpenReadStream(MaxFileBytes, _disposed.Token));
+            var text = await reader.ReadToEndAsync(_disposed.Token);
+            var result = await DeckService.UploadAsync(await GetUserIdAsync(), _name, format, text, _disposed.Token);
+            if (result.DeckId is null)
+            {
+                _problems = result.Problems;
+                return;
+            }
+
+            _message = $"Added {_name.Trim()}.";
+            _name = "";
+            _format = "";
+            _file = null;
+            _uploads++;
+            await LoadAsync();
+        }
+        catch (ScryfallException ex)
+        {
+            _problems = [$"Card data couldn't be fetched: {ex.Message}"];
+        }
+        catch (IOException)
+        {
+            // The browser can't re-read a file that changed on disk since it was chosen.
+            _problems = ["The file couldn't be read. Choose it again."];
+            _file = null;
+            _uploads++;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task<int> GetUserIdAsync() => (await AuthenticationState).User.GetUserId();
+
+    public void Dispose() => _disposed.Cancel();
+}
